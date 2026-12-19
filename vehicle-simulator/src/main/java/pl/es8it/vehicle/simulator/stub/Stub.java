@@ -8,7 +8,6 @@ import java.time.Duration;
 public record Stub(
         @NotBlank String request,
         @NotBlank String response,
-        @NotBlank String type,
         @NotNull String body,
         Duration delay) {
 

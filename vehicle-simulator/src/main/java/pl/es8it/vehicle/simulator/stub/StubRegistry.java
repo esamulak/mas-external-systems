@@ -1,77 +1,67 @@
 package pl.es8it.vehicle.simulator.stub;
 
-import org.springframework.amqp.core.AmqpAdmin;
-import org.springframework.amqp.core.BindingBuilder;
-import org.springframework.amqp.core.MessageBuilder;
-import org.springframework.amqp.core.MessageListenerContainer;
-import org.springframework.amqp.core.TopicExchange;
-import org.springframework.amqp.rabbit.config.SimpleRabbitListenerContainerFactory;
-import org.springframework.amqp.rabbit.config.SimpleRabbitListenerEndpoint;
-import org.springframework.amqp.rabbit.core.RabbitTemplate;
+import com.hivemq.client.mqtt.mqtt5.Mqtt5AsyncClient;
+import com.hivemq.client.mqtt.mqtt5.Mqtt5Client;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
 
-import java.time.Duration;
-import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
+import static java.util.concurrent.TimeUnit.MILLISECONDS;
 
 @Component
 public class StubRegistry {
 
-    private final AmqpAdmin amqpAdmin;
-    private final RabbitTemplate rabbitTemplate;
-    private final SimpleRabbitListenerContainerFactory containerFactory;
-    private final SimulatorProperties properties;
-    private final Map<String, MessageListenerContainer> listeners = new HashMap<>();
+    private final List<Stub> defaultStubs;
+    private final Map<String, Stub> stubs = new ConcurrentHashMap<>();
+    private final Mqtt5AsyncClient client;
 
-    public StubRegistry(AmqpAdmin amqpAdmin, RabbitTemplate rabbitTemplate,
-                        SimpleRabbitListenerContainerFactory containerFactory, SimulatorProperties properties) {
-        this.amqpAdmin = amqpAdmin;
-        this.rabbitTemplate = rabbitTemplate;
-        this.containerFactory = containerFactory;
-        this.properties = properties;
+    public StubRegistry(SimulatorProperties properties) {
+        this.defaultStubs = properties.stubs();
+        var mqtt = properties.mqtt();
+        this.client = Mqtt5Client.builder()
+                .serverHost(mqtt.host())
+                .simpleAuth().username(mqtt.username()).password(mqtt.password().getBytes(UTF_8)).applySimpleAuth()
+                .automaticReconnectWithDefaultConfig()
+                .addConnectedListener(context -> stubs.values().forEach(this::subscribe))
+                .buildAsync();
     }
 
     @EventListener(ApplicationReadyEvent.class)
+    public void connect() {
+        client.connectWith().cleanStart(true).send().join();
+        reset();
+    }
+
     public synchronized void reset() {
-        listeners.keySet().stream().toList().forEach(this::remove);
-        properties.stubs().forEach(this::put);
+        stubs.keySet().forEach(this::remove);
+        defaultStubs.forEach(this::put);
     }
 
     public synchronized void put(Stub stub) {
         remove(stub.request());
-        var queue = amqpAdmin.declareQueue();
-        amqpAdmin.declareBinding(BindingBuilder.bind(queue).to(new TopicExchange(properties.exchange())).with(stub.request()));
-        var endpoint = new SimpleRabbitListenerEndpoint();
-        endpoint.setQueueNames(queue.getName());
-        endpoint.setMessageListener(request -> reply(stub));
-        var listener = containerFactory.createListenerContainer(endpoint);
-        listener.start();
-        listeners.put(stub.request(), listener);
+        stubs.put(stub.request(), stub);
+        subscribe(stub).join();
     }
 
     public synchronized void remove(String request) {
-        var listener = listeners.remove(request);
-        if (listener != null) {
-            listener.stop();
+        if (stubs.remove(request) != null) {
+            client.unsubscribeWith().topicFilter(request).send().join();
         }
+    }
+
+    private CompletableFuture<?> subscribe(Stub stub) {
+        return client.subscribeWith().topicFilter(stub.request()).callback(request -> reply(stub)).send();
     }
 
     private void reply(Stub stub) {
-        sleep(stub.delay());
-        var response = MessageBuilder.withBody(stub.body().getBytes(UTF_8)).setType(stub.type()).build();
-        rabbitTemplate.send(properties.exchange(), stub.response(), response);
-    }
-
-    private static void sleep(Duration delay) {
-        try {
-            Thread.sleep(delay);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new IllegalStateException(e);
-        }
+        CompletableFuture.runAsync(
+                () -> client.publishWith().topic(stub.response()).payload(stub.body().getBytes(UTF_8)).send(),
+                CompletableFuture.delayedExecutor(stub.delay().toMillis(), MILLISECONDS));
     }
 }

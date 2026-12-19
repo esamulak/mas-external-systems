@@ -9,7 +9,7 @@ Simulators of the external systems that the MAS application communicates with, f
 - Java
 - Gradle
 - Spring Boot
-- Spring AMQP
+- HiveMQ MQTT Client
 
 ## Project structure
 
