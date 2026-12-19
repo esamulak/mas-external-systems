@@ -1,0 +1,10 @@
+spring:
+  application:
+    name: vehicle-simulator
+  rabbitmq:
+    host: ${RABBITMQ_HOST}
+    username: ${RABBITMQ_USERNAME}
+    password: ${RABBITMQ_PASSWORD}
+
+simulator:
+  exchange: amq.topic

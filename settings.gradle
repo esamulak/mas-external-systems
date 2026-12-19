@@ -1,0 +1,3 @@
+rootProject.name = 'mas-external-systems'
+
+include 'vehicle-simulator'
