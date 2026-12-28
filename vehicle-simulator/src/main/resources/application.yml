@@ -1,0 +1,13 @@
+spring:
+  application:
+    name: vehicle-simulator
+
+server:
+  servlet:
+    context-path: /api/external/${spring.application.name}
+
+simulator:
+  mqtt:
+    host: ${RABBITMQ_HOST}
+    username: ${RABBITMQ_USERNAME}
+    password: ${RABBITMQ_PASSWORD}
