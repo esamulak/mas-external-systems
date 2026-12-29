@@ -14,9 +14,19 @@ subprojects {
 	repositories {
 		mavenLocal()
 		mavenCentral()
+		maven {
+			url = 'https://maven.pkg.github.com/esamulak/mas-core'
+			credentials {
+				username = System.getenv('GITHUB_ACTOR')
+				password = System.getenv('GITHUB_TOKEN')
+			}
+			content {
+				includeGroup 'pl.es8it.mas.bom'
+			}
+		}
 	}
 
 	dependencies {
-		implementation enforcedPlatform('pl.es8it.mas.bom:mas-bom:1.0.0')
+		implementation enforcedPlatform('pl.es8it.mas.bom:mas-bom:1.0.0-SNAPSHOT')
 	}
 }
